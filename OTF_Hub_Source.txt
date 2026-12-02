@@ -1,0 +1,831 @@
+-- OTF Hub | Roblox client / Luau
+-- Mobile-first interface only. No gameplay modifications or network requests.
+-- Run as a LocalScript in StarterPlayerScripts in your own Roblox experience.
+-- Third-party executor compatibility is not verified.
+
+local CONFIG = {
+    BackgroundImage = "", -- Optional: rbxassetid://YOUR_APPROVED_IMAGE_ID
+    BackgroundTransparency = 0.76,
+}
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local player = Players.LocalPlayer
+if not player then error("OTF Hub must run on the client.") end
+local playerGui = player:WaitForChild("PlayerGui")
+local previous = playerGui:FindFirstChild("OTF_Hub_GUI")
+if previous then previous:Destroy() end
+
+local colors = {
+    background = Color3.fromRGB(12, 12, 14),
+    panel = Color3.fromRGB(23, 23, 26),
+    silver = Color3.fromRGB(215, 215, 220),
+    muted = Color3.fromRGB(145, 145, 154),
+    line = Color3.fromRGB(63, 63, 70),
+    white = Color3.fromRGB(244, 244, 247),
+}
+local function make(class, props, parent)
+    local object = Instance.new(class)
+    for key, value in pairs(props or {}) do object[key] = value end
+    object.Parent = parent
+    return object
+end
+local function round(object, radius)
+    make("UICorner", {CornerRadius = UDim.new(0, radius or 10)}, object)
+end
+local function stroke(object, color, transparency)
+    return make("UIStroke", {
+        Color = color or colors.line, Thickness = 1,
+        Transparency = transparency or 0,
+    }, object)
+end
+local function label(parent, text, size, position, textSize, color, bold)
+    return make("TextLabel", {
+        BackgroundTransparency = 1, Text = text, Size = size, Position = position,
+        Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham,
+        TextSize = textSize or 13, TextColor3 = color or colors.white,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = true,
+    }, parent)
+end
+local function button(parent, text, size, position)
+    local item = make("TextButton", {
+        Text = text, Size = size, Position = position or UDim2.new(),
+        BackgroundColor3 = colors.panel, BorderSizePixel = 0,
+        TextColor3 = colors.silver, Font = Enum.Font.GothamBold,
+        TextSize = 13, AutoButtonColor = true,
+    }, parent)
+    round(item, 8)
+    return item
+end
+
+local gui = make("ScreenGui", {
+    Name = "OTF_Hub_GUI", ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 50, IgnoreGuiInset = false,
+}, playerGui)
+local connections = {}
+local guiLocked, mobileButtonsLocked = false, false
+local function connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(connections, connection)
+    return connection
+end
+connect(gui.Destroying, function()
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+end)
+
+-- This root respects Roblox's normal GUI insets rather than covering the top bar.
+local root = make("Frame", {
+    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+}, gui)
+local window = make("Frame", {
+    Name = "Window", Size = UDim2.fromOffset(560, 390),
+    Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = colors.background, BorderSizePixel = 0,
+    ClipsDescendants = true,
+}, root)
+round(window, 14)
+stroke(window, colors.silver, 0.4)
+
+if CONFIG.BackgroundImage ~= "" then
+    make("ImageLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        Image = CONFIG.BackgroundImage, ImageTransparency = CONFIG.BackgroundTransparency,
+        ScaleType = Enum.ScaleType.Crop,
+    }, window)
+end
+-- A restrained grayscale surface when no approved Roblox image is configured.
+make("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 36, 41)),
+        ColorSequenceKeypoint.new(0.45, Color3.fromRGB(12, 12, 14)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(27, 27, 31)),
+    }), Rotation = 32,
+}, window)
+local header = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, Active = true,
+}, window)
+label(header, "♛", UDim2.fromOffset(34, 38), UDim2.fromOffset(16, 4), 29, colors.silver, true)
+label(header, "OTF HUB", UDim2.new(1, -145, 0, 25), UDim2.fromOffset(53, 9), 21, colors.white, true)
+label(header, "ONLY THE FAMILY  /  MOBILE", UDim2.new(1, -100, 0, 16), UDim2.fromOffset(18, 37), 9, colors.muted)
+local minimize = button(header, "—", UDim2.fromOffset(44, 44), UDim2.new(1, -96, 0, 7))
+local close = button(header, "×", UDim2.fromOffset(44, 44), UDim2.new(1, -48, 0, 7))
+make("Frame", {
+    BackgroundColor3 = colors.silver, BackgroundTransparency = 0.65,
+    BorderSizePixel = 0, Size = UDim2.new(1, -32, 0, 1), Position = UDim2.fromOffset(16, 61),
+}, window)
+local tabs = make("ScrollingFrame", {
+    BorderSizePixel = 0, ScrollBarThickness = 0,
+    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollingDirection = Enum.ScrollingDirection.Y,
+    BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 73),
+    Size = UDim2.new(0, 84, 1, -105),
+}, window)
+make("UIListLayout", {
+    FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 8),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, tabs)
+local content = make("Frame", {
+    BackgroundTransparency = 1, Position = UDim2.fromOffset(110, 73),
+    Size = UDim2.new(1, -124, 1, -105),
+}, window)
+label(window, "OTF  /  INTERFACE PREVIEW", UDim2.new(1, -28, 0, 18), UDim2.new(0, 14, 1, -23), 9, colors.muted)
+
+local pages, tabButtons = {}, {}
+local function page(name)
+    local frame = make("ScrollingFrame", {
+        Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 3,
+        ScrollBarImageColor3 = colors.silver, ScrollingDirection = Enum.ScrollingDirection.Y,
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false,
+    }, content)
+    make("UIPadding", {PaddingRight = UDim.new(0, 7), PaddingBottom = UDim.new(0, 6)}, frame)
+    make("UIListLayout", {Padding = UDim.new(0, 9), SortOrder = Enum.SortOrder.LayoutOrder}, frame)
+    pages[name] = frame
+    return frame
+end
+local function card(parent, title, description, height)
+    local frame = make("Frame", {
+        Size = UDim2.new(1, 0, 0, height or 90), BackgroundColor3 = colors.panel,
+        BackgroundTransparency = 0.12, BorderSizePixel = 0,
+    }, parent)
+    round(frame, 9)
+    stroke(frame, colors.line, 0.35)
+    label(frame, title, UDim2.new(1, -26, 0, 24), UDim2.fromOffset(13, 9), 14, colors.white, true)
+    local body = label(frame, description, UDim2.new(1, -26, 1, -43), UDim2.fromOffset(13, 35), 12, colors.muted)
+    body.TextYAlignment = Enum.TextYAlignment.Top
+    return frame
+end
+local speedPage = page("Speed")
+-- Values belong to this interface only; nothing modifies character movement.
+local speedValues = {
+    Normal = 60,
+    Carry = 30,
+    LaggerNormal = 45,
+    LaggerCarry = 25,
+}
+local function speedRow(title, key)
+    local row = make("Frame", {
+        Size = UDim2.new(1, 0, 0, 76),
+        BackgroundColor3 = colors.panel, BackgroundTransparency = 0.12,
+        BorderSizePixel = 0,
+    }, speedPage)
+    round(row, 9)
+    stroke(row, colors.line, 0.35)
+    label(row, title, UDim2.new(1, -101, 1, -16),
+        UDim2.fromOffset(10, 8), 13, colors.white, true)
+    local input = make("TextBox", {
+        Name = key .. "SpeedInput",
+        Size = UDim2.fromOffset(78, 44),
+        Position = UDim2.new(1, -88, 0.5, -22),
+        BackgroundColor3 = colors.background, BorderSizePixel = 0,
+        Text = speedValues[key] ~= nil and tostring(speedValues[key]) or "",
+        PlaceholderText = "Speed",
+        PlaceholderColor3 = colors.muted,
+        TextColor3 = colors.silver, TextSize = 16,
+        Font = Enum.Font.GothamBold,
+        ClearTextOnFocus = false, MultiLine = false,
+        TextXAlignment = Enum.TextXAlignment.Center,
+    }, row)
+    round(input, 7)
+    local outline = stroke(input, colors.line)
+    connect(input.Focused, function() outline.Color = colors.silver end)
+    connect(input.FocusLost, function()
+        local text = input.Text:match("^%s*(.-)%s*$")
+        local value = tonumber(text)
+        if text == "" then
+            speedValues[key] = nil
+            input.Text = ""
+        elseif value and value >= 0 and value < math.huge then
+            speedValues[key] = value
+            input.Text = tostring(value)
+        else
+            input.Text = speedValues[key] ~= nil and tostring(speedValues[key]) or ""
+        end
+        outline.Color = colors.line
+    end)
+end
+speedRow("Normal Speed", "Normal")
+speedRow("Carry Speed", "Carry")
+speedRow("Lagger Normal", "LaggerNormal")
+speedRow("Lagger Carry", "LaggerCarry")
+card(speedPage, "INTERFACE ONLY", "Tap a box to enter a non-negative speed. Values last until this script restarts; they do not change movement.", 120)
+local combat = page("Combat")
+local combatState = {ConfuserSpeed = 50}
+local function switch(parent, position, onChanged)
+    local hit = button(parent, "", UDim2.fromOffset(60, 48), position)
+    hit.BackgroundTransparency = 1
+    local track = make("Frame", {
+        Size = UDim2.fromOffset(44, 26), Position = UDim2.fromOffset(8, 11),
+        BackgroundColor3 = colors.line, BorderSizePixel = 0,
+    }, hit)
+    round(track, 20)
+    local knob = make("Frame", {
+        Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(3, 3),
+        BackgroundColor3 = colors.background, BorderSizePixel = 0,
+    }, track)
+    round(knob, 20)
+    local enabled = false
+    local function flip()
+        enabled = not enabled
+        TweenService:Create(track, TweenInfo.new(0.14), {
+            BackgroundColor3 = enabled and colors.silver or colors.line,
+        }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.14), {
+            Position = UDim2.fromOffset(enabled and 21 or 3, 3),
+        }):Play()
+        onChanged(enabled)
+    end
+    connect(hit.Activated, flip)
+    return flip
+end
+local function combatRow(title)
+    local row = make("Frame", {
+        Size = UDim2.new(1, 0, 0, 72), BackgroundColor3 = colors.panel,
+        BackgroundTransparency = 0.12, BorderSizePixel = 0,
+    }, combat)
+    round(row, 9)
+    stroke(row, colors.line, 0.35)
+    label(row, title, UDim2.new(1, -83, 1, -12), UDim2.fromOffset(10, 6), 13, colors.white, true)
+    combatState[title] = false
+    switch(row, UDim2.new(1, -68, 0.5, -24), function(enabled)
+        combatState[title] = enabled
+    end)
+end
+for _, title in ipairs({
+    "Bat Aimbot", "Bat Bypass", "Infinite Jump (Hold)", "Anti Fling",
+    "Anti Die", "No Player Collision", "Anti Bat",
+    "Auto TP Down", "Mirror TP Down", "Auto Steal", "Steal Bar",
+}) do
+    combatRow(title)
+end
+-- Editable proximity setting; no game interaction is attached.
+combatState.StealRadius = 60
+local radiusRow = make("Frame", {
+    Name = "StealRadius", Size = UDim2.new(1, 0, 0, 76),
+    BackgroundColor3 = colors.panel, BackgroundTransparency = 0.12,
+    BorderSizePixel = 0,
+}, combat)
+round(radiusRow, 9)
+stroke(radiusRow, colors.line, 0.35)
+label(radiusRow, "Steal Radius (studs)", UDim2.new(1, -101, 1, -16),
+    UDim2.fromOffset(10, 8), 13, colors.white, true)
+local radiusInput = make("TextBox", {
+    Name = "StealRadiusInput", Size = UDim2.fromOffset(78, 44),
+    Position = UDim2.new(1, -88, 0.5, -22),
+    BackgroundColor3 = colors.background, BorderSizePixel = 0,
+    Text = "60", PlaceholderText = "Radius", PlaceholderColor3 = colors.muted,
+    TextColor3 = colors.silver, TextSize = 16, Font = Enum.Font.GothamBold,
+    ClearTextOnFocus = false, MultiLine = false,
+    TextXAlignment = Enum.TextXAlignment.Center,
+}, radiusRow)
+round(radiusInput, 7)
+local radiusBorder = stroke(radiusInput, colors.line)
+connect(radiusInput.Focused, function() radiusBorder.Color = colors.silver end)
+connect(radiusInput.FocusLost, function()
+    local value = tonumber(radiusInput.Text)
+    if value and value >= 0 and value < math.huge then
+        combatState.StealRadius = value
+    end
+    radiusInput.Text = tostring(combatState.StealRadius)
+    radiusBorder.Color = colors.line
+end)
+local confuser = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = colors.panel,
+    BackgroundTransparency = 0.12, BorderSizePixel = 0, ClipsDescendants = true,
+}, combat)
+round(confuser, 9)
+stroke(confuser, colors.line, 0.35)
+label(confuser, "Confuser", UDim2.new(1, -72, 0, 64), UDim2.fromOffset(10, 0), 13, colors.white, true)
+local expand = button(confuser, "+", UDim2.fromOffset(48, 44), UDim2.new(1, -58, 0, 10))
+local expanded = false
+local details = make("Frame", {
+    Position = UDim2.fromOffset(0, 64), Size = UDim2.new(1, 0, 0, 176),
+    BackgroundTransparency = 1, Visible = false,
+}, confuser)
+label(details, "Enabled", UDim2.new(1, -82, 0, 48), UDim2.fromOffset(10, 0), 12, colors.white)
+combatState.Confuser = false
+switch(details, UDim2.new(1, -68, 0, 0), function(enabled)
+    combatState.Confuser = enabled
+end)
+label(details, "Speed", UDim2.new(1, -100, 0, 48), UDim2.fromOffset(10, 52), 12, colors.white)
+local confuserInput = make("TextBox", {
+    Name = "ConfuserSpeedInput", Size = UDim2.fromOffset(78, 44),
+    Position = UDim2.new(1, -88, 0, 54), BackgroundColor3 = colors.background,
+    BorderSizePixel = 0, Text = "50", PlaceholderText = "Speed",
+    PlaceholderColor3 = colors.muted, TextColor3 = colors.silver,
+    Font = Enum.Font.GothamBold, TextSize = 16,
+    ClearTextOnFocus = false, MultiLine = false,
+}, details)
+round(confuserInput, 7)
+local inputBorder = stroke(confuserInput, colors.line)
+connect(confuserInput.Focused, function() inputBorder.Color = colors.silver end)
+connect(confuserInput.FocusLost, function()
+    local value = tonumber(confuserInput.Text)
+    if value and value >= 0 and value < math.huge then combatState.ConfuserSpeed = value end
+    confuserInput.Text = tostring(combatState.ConfuserSpeed)
+    inputBorder.Color = colors.line
+end)
+label(details, "Activate on Steal", UDim2.new(1, -82, 0, 60),
+    UDim2.fromOffset(10, 108), 12, colors.white)
+combatState.ConfuserActivateOnSteal = false
+switch(details, UDim2.new(1, -68, 0, 114), function(enabled)
+    combatState.ConfuserActivateOnSteal = enabled
+end)
+connect(expand.Activated, function()
+    expanded = not expanded
+    details.Visible = expanded
+    expand.Text = expanded and "−" or "+"
+    confuser.Size = UDim2.new(1, 0, 0, expanded and 240 or 64)
+end)
+card(combat, "INTERFACE ONLY", "Switches store local UI choices. No targeting, movement, protection, or pickup behavior is implemented.", 134)
+local visuals = page("Visuals")
+local visualState = {}
+local function visualRow(title)
+    local row = make("Frame", {
+        Size = UDim2.new(1, 0, 0, 72), BackgroundColor3 = colors.panel,
+        BackgroundTransparency = 0.12, BorderSizePixel = 0,
+    }, visuals)
+    round(row, 9)
+    stroke(row, colors.line, 0.35)
+    label(row, title, UDim2.new(1, -83, 1, -12), UDim2.fromOffset(10, 6), 13, colors.white, true)
+    visualState[title] = false
+    switch(row, UDim2.new(1, -68, 0.5, -24), function(enabled)
+        visualState[title] = enabled
+    end)
+end
+for _, title in ipairs({"FPS Boost", "Anti Lag", "Potato Graphics"}) do
+    visualRow(title)
+end
+card(visuals, "INTERFACE ONLY", "These switches store UI choices only. Graphics and performance settings are not connected yet.", 124)
+local settings = page("Sets")
+local requestedMenuSize = Vector2.new(560, 410)
+local resizeWindow
+local sizeInputs = {}
+
+local function toggle(title, description, initial, callback)
+    local frame = card(settings, title, description, 154)
+    for _, child in ipairs(frame:GetChildren()) do
+        if child:IsA("TextLabel") and child.Position.Y.Offset == 35 then
+            child.Size = UDim2.new(1, -26, 0, 60)
+        end
+    end
+    local hit = button(frame, "", UDim2.fromOffset(68, 48), UDim2.new(1, -80, 1, -54))
+    hit.BackgroundTransparency = 1
+    local track = make("Frame", {
+        Size = UDim2.fromOffset(48, 26), Position = UDim2.fromOffset(10, 11),
+        BorderSizePixel = 0, BackgroundColor3 = colors.line,
+    }, hit)
+    round(track, 20)
+    local knob = make("Frame", {
+        Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(3, 3),
+        BackgroundColor3 = colors.background, BorderSizePixel = 0,
+    }, track)
+    round(knob, 20)
+    local enabled = initial
+    local function render()
+        TweenService:Create(track, TweenInfo.new(0.14), {
+            BackgroundColor3 = enabled and colors.silver or colors.line,
+        }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.14), {
+            Position = UDim2.fromOffset(enabled and 25 or 3, 3),
+        }):Play()
+    end
+    connect(hit.Activated, function()
+        enabled = not enabled
+        render()
+        callback(enabled)
+    end)
+    render()
+end
+-- Session-only gamepad bindings for Sets. No gameplay actions are attached.
+local setsState, bindings, bindButtons = {}, {}, {}
+local mobileButtons = {}
+local function refreshMobileButton(title)
+    local item = mobileButtons[title]
+    if not item then return end
+    local enabled = setsState[title] == true
+    item.BackgroundColor3 = enabled and colors.silver or colors.panel
+    item.TextColor3 = enabled and colors.background or colors.silver
+end
+local waitingForBinding
+local bindOverlay = make("Frame", {
+    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
+    BackgroundTransparency = 0.2, Visible = false, Active = true, ZIndex = 20,
+}, root)
+local bindPanel = make("Frame", {
+    Size = UDim2.new(1, -32, 0, 226), Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = colors.background,
+    BorderSizePixel = 0, ZIndex = 21,
+}, bindOverlay)
+make("UISizeConstraint", {MaxSize = Vector2.new(380, 226)}, bindPanel)
+round(bindPanel, 12)
+stroke(bindPanel, colors.silver, 0.25)
+local bindTitle = label(bindPanel, "CONTROLLER BIND", UDim2.new(1, -24, 0, 42), UDim2.fromOffset(12, 8), 16, colors.white, true)
+local bindInfo = label(bindPanel, "", UDim2.new(1, -24, 0, 100), UDim2.fromOffset(12, 52), 13, colors.silver)
+local cancelBind = button(bindPanel, "Cancel", UDim2.new(0.5, -18, 0, 48), UDim2.fromOffset(12, 164))
+local clearBind = button(bindPanel, "Clear Bind", UDim2.new(0.5, -18, 0, 48), UDim2.new(0.5, 6, 0, 164))
+for _, object in ipairs(bindPanel:GetDescendants()) do
+    if object:IsA("GuiObject") then object.ZIndex = 22 end
+end
+local shortNames = {
+    ButtonA = "A", ButtonB = "B", ButtonX = "X", ButtonY = "Y",
+    ButtonL1 = "L1", ButtonR1 = "R1", ButtonL2 = "L2", ButtonR2 = "R2",
+    ButtonL3 = "L3", ButtonR3 = "R3", DPadUp = "Up", DPadDown = "Down",
+    DPadLeft = "Left", DPadRight = "Right", ButtonStart = "Start", ButtonSelect = "Select",
+}
+local function finishBinding()
+    waitingForBinding = nil
+    bindOverlay.Visible = false
+end
+connect(cancelBind.Activated, finishBinding)
+connect(clearBind.Activated, function()
+    if waitingForBinding then
+        bindings[waitingForBinding] = nil
+        bindButtons[waitingForBinding].Text = "···"
+    end
+    finishBinding()
+end)
+local function addBindBox(parent, title, action)
+    local box = button(parent, "···", UDim2.fromOffset(56, 44), UDim2.new(1, -68, 0, 61))
+    stroke(box, colors.line, 0.1)
+    bindButtons[title] = box
+    connect(box.Activated, function()
+        waitingForBinding = title
+        bindInfo.Text = title .. "\nPress a controller button to assign it.\nBindings reset when the script restarts."
+        bindOverlay.Visible = true
+    end)
+    -- Retain the local UI action even before a button is assigned.
+    setsState[title .. "Action"] = action
+end
+connect(UserInputService.InputBegan, function(input, processed)
+    if not input.UserInputType.Name:match("^Gamepad") then return end
+    local key = input.KeyCode
+    if not shortNames[key.Name] then return end
+    if waitingForBinding then
+        local title = waitingForBinding
+        for name, entry in pairs(bindings) do
+            if entry.Key == key then
+                bindings[name] = nil
+                bindButtons[name].Text = "···"
+            end
+        end
+        bindings[title] = {Key = key, Action = setsState[title .. "Action"]}
+        bindButtons[title].Text = shortNames[key.Name]
+        finishBinding()
+        return
+    end
+    if processed or bindOverlay.Visible or UserInputService:GetFocusedTextBox() then return end
+    for _, entry in pairs(bindings) do
+        if entry.Key == key then entry.Action(); break end
+    end
+end)
+local function setsRow(title)
+    local row = make("Frame", {
+        Size = UDim2.new(1, 0, 0, 116), BackgroundColor3 = colors.panel,
+        BackgroundTransparency = 0.12, BorderSizePixel = 0,
+    }, settings)
+    round(row, 9)
+    stroke(row, colors.line, 0.35)
+    label(row, title, UDim2.new(1, -20, 0, 48),
+        UDim2.fromOffset(10, 4), 13, colors.white, true)
+    setsState[title] = false
+    local flip = switch(row, UDim2.fromOffset(4, 59), function(enabled)
+        setsState[title] = enabled
+        refreshMobileButton(title)
+    end)
+    addBindBox(row, title, flip)
+end
+for _, title in ipairs({
+    "Auto Left", "Auto Right", "TP Down", "Bat Aimbot", "Bat Bypass",
+    "Normal Speed", "Carry Speed", "Lagger Normal", "Lagger Carry",
+}) do
+    setsRow(title)
+end
+local dropRow = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 116), BackgroundColor3 = colors.panel,
+    BackgroundTransparency = 0.12, BorderSizePixel = 0,
+}, settings)
+round(dropRow, 9)
+stroke(dropRow, colors.line, 0.35)
+local dropButton = button(dropRow, "Drop Brainrot", UDim2.new(1, -20, 0, 44), UDim2.fromOffset(10, 8))
+local dropInfo = label(dropRow, "UI only", UDim2.new(1, -84, 0, 44), UDim2.fromOffset(10, 61), 11, colors.muted)
+local function dropAction()
+    dropInfo.Text = "Not connected"
+    task.delay(1.5, function()
+        if dropInfo.Parent then dropInfo.Text = "UI only" end
+    end)
+end
+connect(dropButton.Activated, dropAction)
+addBindBox(dropRow, "Drop Brainrot", dropAction)
+-- Touch shortcuts remain available when the main window is minimized.
+local mobilePanel = make("Frame", {
+    Name = "MobileShortcuts", Size = UDim2.new(0, 108, 1, -120),
+    Position = UDim2.new(1, -8, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5),
+    BackgroundColor3 = colors.background, BackgroundTransparency = 0.12,
+    BorderSizePixel = 0, Visible = false, ZIndex = 8,
+}, root)
+round(mobilePanel, 10)
+stroke(mobilePanel, colors.line, 0.25)
+local mobileGrip = button(mobilePanel, "≡  MOVE", UDim2.new(1, -12, 0, 32), UDim2.fromOffset(6, 3))
+mobileGrip.TextSize = 10
+mobileGrip.ZIndex = 9
+local mobileScroll = make("ScrollingFrame", {
+    Size = UDim2.new(1, 0, 1, -38), Position = UDim2.fromOffset(0, 38),
+    BackgroundTransparency = 1, BorderSizePixel = 0,
+    ScrollBarThickness = 3, ScrollBarImageColor3 = colors.silver,
+    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 8,
+}, mobilePanel)
+make("UIPadding", {
+    PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6),
+    PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6),
+}, mobileScroll)
+make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, mobileScroll)
+for index, shortcut in ipairs({
+    {"Normal Speed", "Normal Speed"}, {"Carry Speed", "Carry Speed"},
+    {"Lagger Normal", "Lagger Normal"}, {"Lagger Carry", "Lagger Carry"},
+    {"TP Down", "TP Down"}, {"Drop BR", "Drop Brainrot"},
+    {"Bat Aimbot", "Bat Aimbot"}, {"Bat Bypass", "Bat Bypass"},
+}) do
+    local title, actionName = shortcut[1], shortcut[2]
+    local shortcutButton = button(mobileScroll, title, UDim2.new(1, 0, 0, 48))
+    shortcutButton.TextWrapped = true
+    shortcutButton.TextSize = 11
+    shortcutButton.ZIndex = 9
+    shortcutButton.LayoutOrder = index
+    mobileButtons[actionName] = shortcutButton
+    refreshMobileButton(actionName)
+    connect(shortcutButton.Activated, function()
+        local action = setsState[actionName .. "Action"]
+        if action then action() end
+        if actionName == "Drop Brainrot" then
+            shortcutButton.Text = "Not connected"
+            task.delay(1, function()
+                if shortcutButton.Parent then shortcutButton.Text = "Drop BR" end
+            end)
+        end
+    end)
+end
+local mobileRow = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 88), BackgroundColor3 = colors.panel,
+    BackgroundTransparency = 0.12, BorderSizePixel = 0,
+}, settings)
+round(mobileRow, 9)
+stroke(mobileRow, colors.line, 0.35)
+label(mobileRow, "Mobile Buttons", UDim2.new(1, -83, 1, -12),
+    UDim2.fromOffset(10, 6), 13, colors.white, true)
+switch(mobileRow, UDim2.new(1, -68, 0.5, -24), function(enabled)
+    mobilePanel.Visible = enabled
+end)
+local mobileScale = 1
+local mobileCenter -- nil means use the default position near the right edge.
+local function clampMobileCenter(center)
+    local viewport, size = root.AbsoluteSize, mobilePanel.AbsoluteSize
+    return Vector2.new(
+        math.clamp(center.X, size.X / 2 + 4, math.max(size.X / 2 + 4, viewport.X - size.X / 2 - 4)),
+        math.clamp(center.Y, size.Y / 2 + 4, math.max(size.Y / 2 + 4, viewport.Y - size.Y / 2 - 4))
+    )
+end
+local function resizeMobilePanel()
+    local viewport = root.AbsoluteSize
+    if viewport.X < 40 or viewport.Y < 80 then return end
+    local width = math.min(math.floor(108 * mobileScale), viewport.X - 16)
+    local height = math.min(math.floor(480 * mobileScale), viewport.Y - 40)
+    mobilePanel.AnchorPoint = Vector2.new(0.5, 0.5)
+    mobilePanel.Size = UDim2.fromOffset(width, height)
+    for _, item in pairs(mobileButtons) do
+        item.Size = UDim2.new(1, 0, 0, math.floor(48 * mobileScale))
+        item.TextSize = math.floor(11 * mobileScale)
+    end
+    local center = mobileCenter or Vector2.new(viewport.X - width / 2 - 8, viewport.Y / 2)
+    center = clampMobileCenter(center)
+    if mobileCenter then mobileCenter = center end
+    mobilePanel.Position = UDim2.fromOffset(center.X, center.Y)
+end
+local mobileSizeCard = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 140), BackgroundColor3 = colors.panel,
+    BackgroundTransparency = 0.12, BorderSizePixel = 0,
+}, settings)
+round(mobileSizeCard, 9)
+stroke(mobileSizeCard, colors.line, 0.35)
+label(mobileSizeCard, "Mobile Button Size (%)", UDim2.new(1, -20, 0, 38),
+    UDim2.fromOffset(10, 4), 12, colors.white, true)
+local mobileSizeInput = make("TextBox", {
+    Size = UDim2.new(0.5, -15, 0, 44), Position = UDim2.fromOffset(10, 48),
+    BackgroundColor3 = colors.background, BorderSizePixel = 0,
+    Text = "100", TextColor3 = colors.silver, Font = Enum.Font.GothamBold,
+    TextSize = 16, ClearTextOnFocus = false, MultiLine = false,
+}, mobileSizeCard)
+round(mobileSizeInput, 7)
+stroke(mobileSizeInput)
+local resetMobileSize = button(mobileSizeCard, "Reset", UDim2.new(0.5, -15, 0, 44), UDim2.new(0.5, 5, 0, 48))
+label(mobileSizeCard, "75–180%. Drag the MOVE grip to reposition.",
+    UDim2.new(1, -20, 0, 36), UDim2.fromOffset(10, 98), 10, colors.muted)
+connect(mobileSizeInput.FocusLost, function()
+    local value = tonumber(mobileSizeInput.Text)
+    if value and value == value and math.abs(value) < math.huge then
+        mobileScale = math.floor(math.clamp(value, 75, 180)) / 100
+    end
+    mobileSizeInput.Text = tostring(math.floor(mobileScale * 100 + 0.5))
+    resizeMobilePanel()
+end)
+connect(resetMobileSize.Activated, function()
+    mobileScale = 1
+    mobileSizeInput.Text = "100"
+    resizeMobilePanel()
+end)
+local function lockRow(title, callback)
+    local row = make("Frame", {
+        Size = UDim2.new(1, 0, 0, 88), BackgroundColor3 = colors.panel,
+        BackgroundTransparency = 0.12, BorderSizePixel = 0,
+    }, settings)
+    round(row, 9)
+    stroke(row, colors.line, 0.35)
+    label(row, title, UDim2.new(1, -83, 1, -12), UDim2.fromOffset(10, 6), 13, colors.white, true)
+    switch(row, UDim2.new(1, -68, 0.5, -24), callback)
+end
+lockRow("Lock Mobile Buttons", function(enabled)
+    mobileButtonsLocked = enabled
+    mobileGrip.Text = enabled and "LOCKED" or "≡  MOVE"
+end)
+lockRow("Lock GUI", function(enabled) guiLocked = enabled end)
+local mobileDragging, mobileDragInput, mobileStartPointer, mobileStartCenter
+connect(mobileGrip.InputBegan, function(input)
+    if mobileButtonsLocked then return end
+    if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    mobileDragging, mobileDragInput = true, input
+    mobileStartPointer = Vector2.new(input.Position.X, input.Position.Y)
+    mobileStartCenter = mobilePanel.AbsolutePosition - root.AbsolutePosition + mobilePanel.AbsoluteSize / 2
+end)
+connect(UserInputService.InputChanged, function(input)
+    if not mobileDragging then return end
+    if mobileButtonsLocked then mobileDragging = false; return end
+    local touch = input == mobileDragInput and input.UserInputType == Enum.UserInputType.Touch
+    local mouse = mobileDragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement
+    if not touch and not mouse then return end
+    local point = Vector2.new(input.Position.X, input.Position.Y)
+    mobileCenter = clampMobileCenter(mobileStartCenter + point - mobileStartPointer)
+    mobilePanel.Position = UDim2.fromOffset(mobileCenter.X, mobileCenter.Y)
+end)
+connect(UserInputService.InputEnded, function(input)
+    if input == mobileDragInput then mobileDragging = false; mobileDragInput = nil end
+end)
+connect(root:GetPropertyChangedSignal("AbsoluteSize"), resizeMobilePanel)
+task.defer(resizeMobilePanel)
+local customizer = make("Frame", {
+    Name = "MenuCustomizer", Size = UDim2.new(1, 0, 0, 256),
+    BackgroundColor3 = colors.panel, BackgroundTransparency = 0.12,
+    BorderSizePixel = 0,
+}, settings)
+round(customizer, 9)
+stroke(customizer, colors.line, 0.35)
+label(customizer, "MENU CUSTOMIZER", UDim2.new(1, -20, 0, 40),
+    UDim2.fromOffset(10, 4), 12, colors.white, true)
+local function sizeField(title, axis, y)
+    label(customizer, title, UDim2.new(1, -101, 0, 44),
+        UDim2.fromOffset(10, y), 12, colors.silver)
+    local input = make("TextBox", {
+        Size = UDim2.fromOffset(78, 44), Position = UDim2.new(1, -88, 0, y),
+        BackgroundColor3 = colors.background, BorderSizePixel = 0,
+        Text = "", PlaceholderText = "Pixels", ClearTextOnFocus = false,
+        MultiLine = false, TextColor3 = colors.silver,
+        PlaceholderColor3 = colors.muted, Font = Enum.Font.GothamBold, TextSize = 16,
+    }, customizer)
+    round(input, 7)
+    local outline = stroke(input, colors.line)
+    sizeInputs[axis] = input
+    connect(input.Focused, function() outline.Color = colors.silver end)
+    connect(input.FocusLost, function()
+        local value = tonumber(input.Text)
+        if value and value >= 0 and value < math.huge then
+            value = math.floor(math.clamp(value, axis == "X" and 280 or 240, 2000))
+            if axis == "X" then
+                requestedMenuSize = Vector2.new(value, requestedMenuSize.Y)
+            else
+                requestedMenuSize = Vector2.new(requestedMenuSize.X, value)
+            end
+        end
+        outline.Color = colors.line
+        if resizeWindow then resizeWindow() end
+    end)
+end
+sizeField("Width (px)", "X", 49)
+sizeField("Height (px)", "Y", 101)
+local resetSize = button(customizer, "Reset Size", UDim2.new(1, -20, 0, 44), UDim2.fromOffset(10, 157))
+connect(resetSize.Activated, function()
+    requestedMenuSize = Vector2.new(560, 410)
+    if resizeWindow then resizeWindow() end
+end)
+label(customizer, "Fits your screen. Size resets when the script restarts.",
+    UDim2.new(1, -20, 0, 42), UDim2.fromOffset(10, 207), 10, colors.muted)
+local border = window:FindFirstChildOfClass("UIStroke")
+toggle("Silver outline", "Show the window's silver border.", true, function(value)
+    border.Enabled = value
+end)
+toggle("Solid panels", "Use opaque cards for stronger contrast.", false, function(value)
+    for _, item in pairs(pages) do
+        for _, child in ipairs(item:GetChildren()) do
+            if child:IsA("Frame") then child.BackgroundTransparency = value and 0 or 0.12 end
+        end
+    end
+end)
+local function selectTab(name)
+    for key, frame in pairs(pages) do frame.Visible = key == name end
+    for key, item in pairs(tabButtons) do
+        local selected = key == name
+        item.BackgroundColor3 = selected and colors.silver or colors.panel
+        item.TextColor3 = selected and colors.background or colors.muted
+    end
+end
+for index, name in ipairs({"Speed", "Combat", "Visuals", "Sets"}) do
+    local item = button(tabs, string.upper(name), UDim2.new(1, 0, 0, 48))
+    item.LayoutOrder = index
+    tabButtons[name] = item
+    connect(item.Activated, function() selectTab(name) end)
+end
+selectTab("Speed")
+-- A persistent side handle hides/reopens the menu without destroying it.
+-- The visible silver line has a larger touch target for mobile use.
+local sideHandle = button(root, "", UDim2.fromOffset(28, 72), UDim2.fromOffset(0, 100))
+sideHandle.Name = "MenuSideHandle"
+sideHandle.ZIndex = 12
+sideHandle.BackgroundColor3 = colors.background
+sideHandle.BackgroundTransparency = 0.15
+round(sideHandle, 12)
+stroke(sideHandle, colors.silver, 0.55)
+local handleLine = make("Frame", {
+    Size = UDim2.fromOffset(4, 38), Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = colors.silver,
+    BorderSizePixel = 0, ZIndex = 13,
+}, sideHandle)
+round(handleLine, 3)
+local function positionHandle()
+    local viewport = root.AbsoluteSize
+    if viewport.X < 30 or viewport.Y < 80 then return end
+    local origin = window.AbsolutePosition - root.AbsolutePosition
+    local size = window.AbsoluteSize
+    local x = math.clamp(origin.X + size.X - 3, 0, viewport.X - 28)
+    local y = math.clamp(origin.Y + size.Y / 2 - 36, 0, viewport.Y - 72)
+    sideHandle.Position = UDim2.fromOffset(x, y)
+end
+connect(window:GetPropertyChangedSignal("AbsolutePosition"), positionHandle)
+connect(window:GetPropertyChangedSignal("AbsoluteSize"), positionHandle)
+connect(root:GetPropertyChangedSignal("AbsoluteSize"), positionHandle)
+connect(minimize.Activated, function() window.Visible = false end)
+connect(sideHandle.Activated, function() window.Visible = not window.Visible end)
+connect(close.Activated, function() gui:Destroy() end)
+task.defer(positionHandle)
+
+local function availableSize()
+    return root.AbsoluteSize
+end
+local function clampCenter(center)
+    local size, panel = availableSize(), window.AbsoluteSize
+    return Vector2.new(
+        math.clamp(center.X, panel.X / 2 + 8, math.max(panel.X / 2 + 8, size.X - panel.X / 2 - 8)),
+        math.clamp(center.Y, panel.Y / 2 + 8, math.max(panel.Y / 2 + 8, size.Y - panel.Y / 2 - 8))
+    )
+end
+resizeWindow = function()
+    local size = availableSize()
+    if size.X < 30 or size.Y < 30 then return end
+    local width = math.floor(math.min(requestedMenuSize.X, size.X - 16))
+    local height = math.floor(math.min(requestedMenuSize.Y, size.Y - 16))
+    window.Size = UDim2.fromOffset(width, height)
+    window.Position = UDim2.fromOffset(size.X / 2, size.Y / 2)
+    -- Show the actual on-screen dimensions after clamping to the viewport.
+    sizeInputs.X.Text = tostring(width)
+    sizeInputs.Y.Text = tostring(height)
+end
+connect(root:GetPropertyChangedSignal("AbsoluteSize"), resizeWindow)
+task.defer(resizeWindow)
+
+-- Dragging only starts on the title region, leaving header buttons independent.
+local dragging, dragInput, startPointer, startCenter
+connect(header.InputBegan, function(input)
+    if guiLocked then return end
+    if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    local localX = input.Position.X - header.AbsolutePosition.X
+    if localX > header.AbsoluteSize.X - 100 then return end
+    dragging, dragInput = true, input
+    startPointer = Vector2.new(input.Position.X, input.Position.Y)
+    startCenter = Vector2.new(window.Position.X.Offset, window.Position.Y.Offset)
+end)
+connect(UserInputService.InputChanged, function(input)
+    if not dragging then return end
+    if guiLocked then dragging = false; return end
+    local isTouch = input == dragInput and input.UserInputType == Enum.UserInputType.Touch
+    local isMouse = dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement
+    if not isTouch and not isMouse then return end
+    local point = Vector2.new(input.Position.X, input.Position.Y)
+    local center = clampCenter(startCenter + point - startPointer)
+    window.Position = UDim2.fromOffset(center.X, center.Y)
+end)
+connect(UserInputService.InputEnded, function(input)
+    if input == dragInput then dragging = false; dragInput = nil end
+end)
